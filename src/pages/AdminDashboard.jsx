@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
-import { getDashboardStats, getRevenueData, getTopSellingProducts, getRecentOrders, getProducts, updateProduct, checkout, getActiveRentals, getEquipmentDetail, getRentalIncome } from '../utils/api';
+import { getDashboardStats, getRevenueData, getTopSellingProducts, getRecentOrders, getProducts, updateProduct, checkout, getRentalIncome } from '../utils/api';
 // Removed: fetchQueue
 import { formatDayLabel } from '../utils/adminHelpers';
 import '../css/components/adminDashboard.css';
@@ -59,10 +59,9 @@ const AdminDashboard = () => {
   const [dateFilter, setDateFilter] = useState('today');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [ordersLimit, setOrdersLimit] = useState(10);
+  const ordersLimit = 10;
   
-  // Rentals state
-  const [activeRentals, setActiveRentals] = useState([]);
+  const operationalDataLoaded = useRef(false);
 
   // Helper function to convert values to numbers
   const toNumber = (v) => {
@@ -77,28 +76,23 @@ const AdminDashboard = () => {
   // Build date params for API calls
   const getDateParams = useCallback(() => {
     return dateFilter === 'custom' && startDate && endDate
-      ? { start_date: startDate, end_date: endDate }
+      ? { date_range: 'custom', start_date: startDate, end_date: endDate }
       : { date_range: dateFilter };
   }, [dateFilter, startDate, endDate]);
 
-  // 1. LOAD KPI DATA ONLY
+  // Load KPIs filtered by the selected date.
   const loadKpiData = useCallback(async () => {
     try {
       setKpiLoading(true);
       const dateParams = getDateParams();
-      
-      console.log('📊 Loading KPI data with params:', dateParams);
-      
-      // Load only KPI-related data
-      const [statsData, rentalIncomeRes] = await Promise.allSettled([
+      const [statsRes, rentalIncomeRes] = await Promise.allSettled([
         getDashboardStats(dateParams),
-        getRentalIncome()
+        getRentalIncome(dateParams),
       ]);
-      
-      // Set stats with fallback
-      if (statsData.status === 'fulfilled') {
-        const data = statsData.value || {};
-        const statsToSet = {
+
+      if (statsRes.status === 'fulfilled') {
+        const data = statsRes.value;
+        setStats({
           totalRevenue: toNumber(data.totalRevenue ?? data.total_revenue ?? data.total_sales ?? data.revenue),
           revenueChange: toNumber(data.revenueChange ?? data.revenue_change ?? data.change),
           totalOrders: toNumber(data.totalOrders ?? data.total_orders ?? data.orders),
@@ -107,28 +101,23 @@ const AdminDashboard = () => {
           expensesChange: toNumber(data.expensesChange ?? data.expenses_change),
           lowStockItems: toNumber(data.lowStockItems ?? data.low_stock_items ?? data.low_stock),
           dailyFootfall: toNumber(data.dailyFootfall ?? data.daily_footfall ?? data.footfall),
-          footfallChange: toNumber(data.footfallChange ?? data.footfall_change)
-        };
-        console.log('📊 KPI Data loaded:', statsToSet);
-        setStats(statsToSet);
+          footfallChange: toNumber(data.footfallChange ?? data.footfall_change),
+          start_date: data.start_date,
+          end_date: data.end_date,
+          period: data.period,
+        });
       } else {
-        console.warn('[DASHBOARD] Stats endpoint failed:', statsData.reason);
+        console.error('Error loading KPI stats:', statsRes.reason);
       }
-      
-      // Set rental income
-      let income = 0;
-      if (rentalIncomeRes && rentalIncomeRes.status === 'fulfilled') {
-        const rawIncome = rentalIncomeRes.value;
-        income = rawIncome?.rental_income ?? rawIncome?.total ?? rawIncome?.amount ?? rawIncome ?? 0;
-        if (typeof income !== 'number' || !isFinite(income)) {
-          income = Number(income);
-        }
-        if (!isFinite(income) || isNaN(income)) {
-          income = 0;
-        }
+
+      if (rentalIncomeRes.status === 'fulfilled') {
+        const income = rentalIncomeRes.value;
+        setRentalIncome(toNumber(
+          income?.total_rental_income ?? income?.rental_income ?? income?.total ?? income?.amount ?? income,
+        ));
+      } else {
+        console.error('Error loading KPI rental income:', rentalIncomeRes.reason);
       }
-      setRentalIncome(income);
-      
     } catch (error) {
       console.error('Error loading KPI data:', error);
     } finally {
@@ -136,20 +125,14 @@ const AdminDashboard = () => {
     }
   }, [getDateParams]);
 
-  // 2. LOAD CHART DATA ONLY
+  // Load chart data filtered by the selected date.
   const loadChartData = useCallback(async () => {
     try {
       setChartLoading(true);
       const dateParams = getDateParams();
-      
-      console.log('📈 Loading Chart data with params:', dateParams);
-      
-      // Load only chart-related data (removed fetchQueue for print jobs)
-      const [revenueRes, topProductsRes, ordersRes, rentalsRes] = await Promise.allSettled([
+      const [revenueRes, topProductsRes] = await Promise.allSettled([
         getRevenueData(dateParams),
         getTopSellingProducts(dateParams),
-        getRecentOrders(ordersLimit),
-        getActiveRentals()
       ]);
       
       // Set revenue data
@@ -194,74 +177,70 @@ const AdminDashboard = () => {
         setTopSelling([]);
       }
 
-      // Set recent orders
-      if (ordersRes.status === 'fulfilled') {
-        const data = Array.isArray(ordersRes.value)
-          ? ordersRes.value.map((o, idx) => ({
-              id: o.id ?? o.order_id ?? o.code ?? `#${idx + 1}`,
-              customer: o.customer ?? o.customer_name ?? o.client ?? 'N/A',
-              status: o.status ?? o.state ?? 'unknown',
-              statusColor: o.statusColor ?? o.status_color ?? 'neutral',
-              amount: toNumber(o.amount ?? o.total_amount ?? o.total),
-            }))
-          : [];
-        setRecentOrders(data);
-      } else {
-        console.warn('Recent orders endpoint failed:', ordersRes.reason);
-        setRecentOrders([]);
-      }
-
-      // Set active rentals
-      if (rentalsRes.status === 'fulfilled') {
-        let rentalsList = Array.isArray(rentalsRes.value) ? rentalsRes.value : [];
-        rentalsList = await Promise.all(
-          rentalsList.slice(0, 5).map(async (rental) => {
-            if (rental.equipment_id && !rental.equipment) {
-              try {
-                const equipmentData = await getEquipmentDetail(rental.equipment_id);
-                return { ...rental, equipment: equipmentData };
-              } catch (error) {
-                // Use error variable or ignore with _
-                console.warn('Failed to load equipment detail:', error);
-                return rental;
-              }
-            }
-            return rental;
-          })
-        );
-        setActiveRentals(rentalsList);
-      } else {
-        console.warn('Active rentals endpoint failed:', rentalsRes.reason);
-        setActiveRentals([]);
-      }
-      
     } catch (error) {
       console.error('Error loading chart data:', error);
     } finally {
       setChartLoading(false);
     }
-  }, [getDateParams, ordersLimit]);
+  }, [getDateParams]);
 
-  // 3. LOAD ALL DATA (Both KPIs and Charts)
-  const loadDashboardData = useCallback(async () => {
+  const loadOperationalData = useCallback(async () => {
+    const [ordersRes] = await Promise.allSettled([
+      getRecentOrders(ordersLimit),
+    ]);
+
+    if (ordersRes.status === 'fulfilled') {
+      const orderArray = Array.isArray(ordersRes.value)
+        ? ordersRes.value
+        : Array.isArray(ordersRes.value?.orders)
+          ? ordersRes.value.orders
+          : Array.isArray(ordersRes.value?.data)
+            ? ordersRes.value.data
+            : [];
+      setRecentOrders(orderArray.map((order, index) => {
+        const status = order.status ?? order.state ?? 'unknown';
+        const statusLower = String(status).toLowerCase();
+        const statusColor = statusLower.includes('completed') || statusLower.includes('done')
+          ? 'status-completed'
+          : statusLower.includes('production') || statusLower.includes('processing')
+            ? 'status-pending'
+            : 'status-info';
+
+        return {
+          id: order.id ?? order.order_id ?? order.code ?? `#${index + 1}`,
+          service: order.service ?? order.service_name ?? order.product_name ?? '—',
+          client: order.client ?? order.client_name ?? order.customer ?? order.customer_name ?? 'N/A',
+          status,
+          statusColor: order.statusColor ?? order.status_color ?? statusColor,
+          amount: toNumber(order.amount ?? order.total_amount ?? order.total),
+        };
+      }));
+    } else {
+      console.warn('Recent orders endpoint failed:', ordersRes.reason);
+      setRecentOrders([]);
+    }
+
+  }, [ordersLimit]);
+
+  // Load operational data once; date changes refresh only the filtered metrics.
+  const loadDashboardData = useCallback(async (refreshOperational = false) => {
     setRefreshing(true);
     try {
-      // Load both KPI and chart data in parallel
-      await Promise.all([
-        loadKpiData(),
-        loadChartData()
-      ]);
-      setHasLoaded(true);
+      const requests = [loadKpiData(), loadChartData()];
+      if (refreshOperational || !operationalDataLoaded.current) {
+        operationalDataLoaded.current = true;
+        requests.push(loadOperationalData());
+      }
+      await Promise.all(requests);
     } catch (error) {
       console.error('Error loading dashboard data:', error);
     } finally {
       setRefreshing(false);
     }
-  }, [loadKpiData, loadChartData]);
+  }, [loadKpiData, loadChartData, loadOperationalData]);
 
-  // Initial load - separate KPI and chart loading
+  // Load once on mount and again only when a dashboard query dependency changes.
   useEffect(() => {
-    // Role guard: redirect staff to staff dashboard
     const checkRole = () => {
       try {
         const raw = localStorage.getItem('user');
@@ -274,61 +253,38 @@ const AdminDashboard = () => {
         }
         return true;
       } catch {
-        // Ignore error and proceed
         return true;
       }
     };
-    
-    const initialLoad = async () => {
-      if (checkRole()) {
-        await Promise.all([
-          loadKpiData(),
-          loadChartData()
-        ]);
-        setHasLoaded(true);
-      }
-    };
-    
-    initialLoad();
-  }, [loadKpiData, loadChartData, navigate]);
 
-  // Reload when date filter changes - use separate effect with cleanup
-  useEffect(() => {
-    if (hasLoaded) {
-      console.log('📅 Date filter changed - loading data...');
-      // Use a flag to prevent double loading
-      let isMounted = true;
-      
-      const reloadData = async () => {
-        if (isMounted) {
-          await loadDashboardData();
-        }
-      };
-      
-      reloadData();
-      
-      return () => {
-        isMounted = false;
-      };
-    }
-  }, [dateFilter, startDate, endDate, hasLoaded, loadDashboardData]);
+    if (!checkRole()) return undefined;
+
+    let isMounted = true;
+    const fetchDashboard = async () => {
+      await loadDashboardData();
+      if (isMounted) setHasLoaded(true);
+    };
+    fetchDashboard();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loadDashboardData, navigate]);
 
   const handleDateFilterChange = (newFilter) => {
-    console.log('📅 Date filter changed to:', newFilter);
     setDateFilter(newFilter);
     setStartDate('');
     setEndDate('');
   };
 
   const handleCustomRangeApply = (customStartDate, customEndDate) => {
-    console.log('📅 Custom date range applied:', { customStartDate, customEndDate });
+    setDateFilter('custom');
     setStartDate(customStartDate);
     setEndDate(customEndDate);
   };
 
   const handleManualRefresh = async () => {
-    console.log('🔄 Manual refresh triggered');
-    await loadDashboardData();
+    await loadDashboardData(true);
   };
 
   // Calculate display value
@@ -397,7 +353,7 @@ const AdminDashboard = () => {
       setShowNewOrder(false);
       setOrderProductId('');
       setOrderQty(1);
-      await loadDashboardData();
+      await loadDashboardData(true);
     } catch (error) {
       console.error('Create order failed', error);
       toast.error('Failed to create order');
@@ -441,7 +397,7 @@ const AdminDashboard = () => {
       setShowAddStock(false);
       setStockProductId('');
       setStockAmount(1);
-      await loadDashboardData();
+      await loadDashboardData(true);
     } catch (error) {
       console.error('Update stock failed', error);
       toast.error('Failed to update stock');
@@ -468,14 +424,7 @@ const AdminDashboard = () => {
     <div className="dashboard-container">
       <Sidebar />
       <div className="main-content">
-        <DashboardHeader 
-          dateFilter={dateFilter} 
-          onDateFilterChange={handleDateFilterChange}
-          startDate={startDate}
-          endDate={endDate}
-          onCustomRangeApply={handleCustomRangeApply}
-          onRefresh={handleManualRefresh}
-        />
+        <DashboardHeader onRefresh={handleManualRefresh} />
 
         {refreshing && (
           <div style={{ padding: '0.5rem 1.5rem', color: '#666', fontSize: '0.9rem' }}>
@@ -502,12 +451,16 @@ const AdminDashboard = () => {
             <RevenueChart 
               revenueData={revenueData} 
               dateFilter={dateFilter}
+              startDate={startDate}
+              endDate={endDate}
               loading={chartLoading}
             />
 
             <TopSellingList 
               topSelling={topSelling} 
               dateFilter={dateFilter}
+              startDate={startDate}
+              endDate={endDate}
               loading={chartLoading}
             />
           </div>
@@ -517,9 +470,6 @@ const AdminDashboard = () => {
             <RecentOrdersTable 
               recentOrders={recentOrders} 
               ordersLimit={ordersLimit}
-              onLimitChange={setOrdersLimit}
-              activeRentals={activeRentals}
-              loading={chartLoading}
             />
 
             <div className="side-panels">

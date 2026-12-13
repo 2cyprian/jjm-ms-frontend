@@ -17,15 +17,44 @@ import {
   FiMail,
   FiPhone,
   FiClock,
-  FiSave
+  FiSave,
+  FiFileText,
+  FiEdit2,
 } from 'react-icons/fi';
 import Sidebar from '../components/Sidebar';
-import { getProducts, getServices, checkout, scanProduct } from '../utils/api';
+import StaffSalesDraftsModal from '../components/staffDashboard/StaffSalesDraftsModal';
+import {
+  getProducts,
+  getServices,
+  checkout,
+  scanProduct,
+  getDailySalesTotal,
+  getStaffSaleDrafts,
+  saveStaffSaleDraft,
+  finalizeStaffSaleDraft,
+} from '../utils/api';
 import { useToast } from '../utils/toast';
 import '../css/components/staffDashboard.css';
 
+const getTodayDate = () => {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const MANUAL_TOTAL_ITEM_ID = 'manual-sale-total';
+
 const StaffDashboard = () => {
   const [dailySales, setDailySales] = useState(0);
+  const [dailySalesError, setDailySalesError] = useState('');
+  const [selectedSaleDate, setSelectedSaleDate] = useState(getTodayDate);
+  const [manualPriceEdit, setManualPriceEdit] = useState(null);
+  const [manualPriceValue, setManualPriceValue] = useState('');
+  const [drafts, setDrafts] = useState([]);
+  const [showDraftsModal, setShowDraftsModal] = useState(false);
+  const [activeDraftId, setActiveDraftId] = useState(null);
   const [cart, setCart] = useState([]);
   const [products, setProducts] = useState([]);
   const [services, setServices] = useState([]);
@@ -36,43 +65,49 @@ const StaffDashboard = () => {
   const [itemType, setItemType] = useState('products');
   const scanInputRef = useRef(null);
   const toast = useToast();
+  const toastError = toast.error;
 
   // Format currency with commas
   const formatCurrency = (amount) => {
-    return amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
-
-  const getDailySalesSnapshot = () => {
-    const today = new Date().toDateString();
-    const storedData = localStorage.getItem('dailySalesData');
-
-    if (storedData) {
-      try {
-        const parsed = JSON.parse(storedData);
-        if (parsed?.date === today) {
-          return parsed;
-        }
-      } catch (err) {
-        console.error('Error parsing daily sales data from localStorage:', err);
-      }
-    }
-
-    const resetSnapshot = { date: today, total: 0 };
-    localStorage.setItem('dailySalesData', JSON.stringify(resetSnapshot));
-    return resetSnapshot;
-  };
-
-  const persistDailySales = (total) => {
-    const today = new Date().toDateString();
-    const snapshot = { date: today, total };
-    localStorage.setItem('dailySalesData', JSON.stringify(snapshot));
-    setDailySales(total);
+    return Number(amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
   useEffect(() => {
-    const snapshot = getDailySalesSnapshot();
-    setDailySales(snapshot.total);
-  }, []);
+    let active = true;
+    getDailySalesTotal(selectedSaleDate)
+      .then((data) => {
+        if (active) {
+          setDailySales(Number(data.total) || 0);
+          setDailySalesError('');
+        }
+      })
+      .catch((err) => {
+        console.error('Error fetching daily sales total:', err);
+        if (active) {
+          setDailySalesError('Could not load sales for this date.');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedSaleDate]);
+
+  useEffect(() => {
+    let active = true;
+    getStaffSaleDrafts()
+      .then((savedDrafts) => {
+        if (active) setDrafts(Array.isArray(savedDrafts) ? savedDrafts : []);
+      })
+      .catch((err) => {
+        console.error('Error loading sales drafts:', err);
+        if (active) toastError('Could not load saved drafts.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [toastError]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -97,13 +132,50 @@ const StaffDashboard = () => {
   }, []);
 
   const getPrice = (item) => {
-    if (item.price) return item.price;
+    if (item.price !== undefined && item.price !== null) return Number(item.price);
     if (item.pricing_config?.base_price) return item.pricing_config.base_price;
     return 0;
   };
 
   const calculateTotal = () => {
     return cart.reduce((acc, item) => acc + (getPrice(item) * item.qty), 0);
+  };
+
+  const getDraftPayload = () => ({
+    total_amount: calculateTotal(),
+    sale_date: selectedSaleDate,
+    payment_method: 'CASH',
+    items: cart.map((item) => ({
+      id: String(item.id),
+      name: item.name,
+      type: item.type,
+      qty: item.qty,
+      price: getPrice(item),
+      cart_key: item.cartKey,
+      custom_price: Boolean(item.customPrice),
+      base_price: item.basePrice ?? getPrice(item),
+    })),
+  });
+
+  const refreshSalesTotal = async () => {
+    try {
+      const data = await getDailySalesTotal(selectedSaleDate);
+      setDailySales(Number(data.total) || 0);
+      setDailySalesError('');
+    } catch (err) {
+      console.error('Error refreshing daily sales total:', err);
+      setDailySalesError('Could not load sales for this date.');
+    }
+  };
+
+  const refreshDrafts = async () => {
+    try {
+      const savedDrafts = await getStaffSaleDrafts();
+      setDrafts(Array.isArray(savedDrafts) ? savedDrafts : []);
+    } catch (err) {
+      console.error('Error refreshing sales drafts:', err);
+      toast.error('Could not refresh saved drafts.');
+    }
   };
 
   const currentItems = itemType === 'products' ? products : services;
@@ -114,30 +186,100 @@ const StaffDashboard = () => {
     return matchesCategory && matchesSearch;
   });
 
-  const addToCart = (item) => {
-    const cartKey = `${itemType === 'products' ? 'PRODUCT' : 'SERVICE'}_${item.id}`;
-    const existing = cart.find(c => c.cartKey === cartKey);
-    const price = getPrice(item);
-    
-    if (existing) {
-      existing.qty += 1;
-      existing.price = price;
-      setCart([...cart]);
-    } else {
-      setCart([...cart, { ...item, price, qty: 1, type: itemType === 'products' ? 'PRODUCT' : 'SERVICE', cartKey }]);
-    }
+  const addToCart = (item, customPrice, selectedType) => {
+    const type = selectedType || (itemType === 'products' ? 'PRODUCT' : 'SERVICE');
+    const price = customPrice ?? getPrice(item);
+    const cartKey = `${type}_${item.id}_${price}`;
+    setCart((currentCart) => {
+      const existing = currentCart.find((cartItem) => cartItem.cartKey === cartKey);
+      if (existing) {
+        return currentCart.map((cartItem) => (
+          cartItem.cartKey === cartKey
+            ? { ...cartItem, qty: cartItem.qty + 1 }
+            : cartItem
+        ));
+      }
+      return [...currentCart, {
+        ...item,
+        price,
+        qty: 1,
+        type,
+        cartKey,
+        customPrice: customPrice !== undefined && customPrice !== getPrice(item),
+        basePrice: getPrice(item),
+      }];
+    });
     toast.success(`${item.name} added to cart`);
   };
 
-  const removeFromCart = (id) => {
-    setCart(cart.filter(item => item.id !== id));
+  const openManualPriceInput = (item, cartKey = null) => {
+    const type = cartKey ? item.type : (itemType === 'products' ? 'PRODUCT' : 'SERVICE');
+    const targetKey = cartKey ? `cart_${cartKey}` : `catalog_${type}_${item.id}`;
+    setManualPriceEdit({ item, cartKey, type, targetKey });
+    setManualPriceValue(String(cartKey ? item.price : getPrice(item)));
   };
 
-  const updateQuantity = (id, qty) => {
-    if (qty <= 0) {
-      removeFromCart(id);
+  const closeManualPriceInput = () => {
+    setManualPriceEdit(null);
+    setManualPriceValue('');
+  };
+
+  const applyManualPrice = () => {
+    const unitPrice = Number(manualPriceValue);
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      toast.warning('Enter a unit price greater than zero.');
+      return;
+    }
+
+    if (manualPriceEdit.cartKey) {
+      setCart((currentCart) => {
+        const editedItem = currentCart.find((item) => item.cartKey === manualPriceEdit.cartKey);
+        if (!editedItem) return currentCart;
+
+        const updatedItem = {
+          ...editedItem,
+          price: unitPrice,
+          cartKey: `${editedItem.type}_${editedItem.id}_${unitPrice}`,
+          customPrice: unitPrice !== editedItem.basePrice,
+        };
+        const matchingItem = currentCart.find((item) => (
+          item.cartKey !== manualPriceEdit.cartKey && item.cartKey === updatedItem.cartKey
+        ));
+
+        if (matchingItem) {
+          return currentCart
+            .filter((item) => item.cartKey !== manualPriceEdit.cartKey)
+            .map((item) => (
+              item.cartKey === updatedItem.cartKey
+                ? { ...item, qty: item.qty + editedItem.qty }
+                : item
+            ));
+        }
+
+        return currentCart.map((item) => (
+          item.cartKey === manualPriceEdit.cartKey ? updatedItem : item
+        ));
+      });
+      toast.success('Unit price updated.');
     } else {
-      setCart(cart.map(item => item.id === id ? { ...item, qty } : item));
+      addToCart(manualPriceEdit.item, unitPrice, manualPriceEdit.type);
+    }
+
+    closeManualPriceInput();
+  };
+
+  const removeFromCart = (cartKey) => {
+    setCart((currentCart) => currentCart.filter((item) => item.cartKey !== cartKey));
+    if (manualPriceEdit?.cartKey === cartKey) closeManualPriceInput();
+  };
+
+  const updateQuantity = (cartKey, qty) => {
+    if (qty <= 0) {
+      removeFromCart(cartKey);
+    } else {
+      setCart((currentCart) => currentCart.map((item) => (
+        item.cartKey === cartKey ? { ...item, qty } : item
+      )));
     }
   };
 
@@ -156,7 +298,78 @@ const StaffDashboard = () => {
     }
   };
 
+  const handleSaveDraft = async () => {
+    const payload = getDraftPayload();
+    if (!selectedSaleDate || selectedSaleDate > getTodayDate()) {
+      toast.warning('Choose today or an earlier sale date.');
+      return;
+    }
+    if (cart.length === 0) {
+      toast.warning('Add an item before saving a draft.');
+      return;
+    }
+    if (!Number.isFinite(payload.total_amount) || payload.total_amount <= 0) {
+      toast.warning('Enter a total greater than zero.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const savedDraft = await saveStaffSaleDraft(payload, activeDraftId);
+      setActiveDraftId(savedDraft.id);
+      toast.success('Draft saved.');
+      await refreshDrafts();
+    } catch (err) {
+      const msg = err?.response?.data?.detail || err?.message || 'Could not save draft.';
+      toast.error(msg);
+      console.error('Save draft error:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpenDraft = (draft) => {
+    const savedItems = Array.isArray(draft.items) ? draft.items : [];
+    const items = savedItems.length > 0
+      ? savedItems
+      : [{
+          id: MANUAL_TOTAL_ITEM_ID,
+          name: 'Manual sale total',
+          type: 'SERVICE',
+          qty: 1,
+          price: Number(draft.total_amount),
+          cart_key: `SERVICE_${MANUAL_TOTAL_ITEM_ID}`,
+        }];
+    setActiveDraftId(draft.id);
+    setSelectedSaleDate(draft.sale_date);
+    closeManualPriceInput();
+    setCart(items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      qty: Number(item.qty),
+      price: Number(item.price),
+      cartKey: item.cart_key || `${item.type}_${item.id}`,
+      customPrice: Boolean(item.custom_price),
+      basePrice: Number(item.base_price ?? item.price),
+    })));
+    setShowDraftsModal(false);
+    toast.info('Draft opened. Save changes or complete the draft when ready.');
+  };
+
+  const handleStartNewSale = () => {
+    setActiveDraftId(null);
+    setCart([]);
+    closeManualPriceInput();
+    setShowDraftsModal(false);
+    toast.info('Started a new sale. Saved drafts remain available below.');
+  };
+
   const handleCheckout = async () => {
+    if (!selectedSaleDate || selectedSaleDate > getTodayDate()) {
+      toast.warning('Choose today or an earlier sale date.');
+      return;
+    }
     if (cart.length === 0) {
       toast.warning('Cart is empty!');
       return;
@@ -164,37 +377,39 @@ const StaffDashboard = () => {
 
     setLoading(true);
     try {
-      const items = cart.map(i => ({
-        type: i.type,
-        id: String(i.id),
-        quantity: i.qty,
-        price: i.price,
-        name: i.name,
-        ...(i.type === 'PRODUCT' ? { product_id: String(i.id) } : { service_id: String(i.id) })
-      }));
+      if (activeDraftId !== null) {
+        const savedDraft = await saveStaffSaleDraft(getDraftPayload(), activeDraftId);
+        await finalizeStaffSaleDraft(savedDraft.id);
+        toast.success('Draft completed and recorded as a sale.');
+      } else {
+        const items = cart.map(i => ({
+          type: i.type,
+          id: String(i.id),
+          quantity: i.qty,
+          price: i.price,
+          name: i.name,
+          ...(i.type === 'PRODUCT' ? { product_id: String(i.id) } : { service_id: String(i.id) })
+        }));
 
-      const payload = {
-        payment_method: 'CASH',
-        items: items
-      };
+        const payload = {
+          payment_method: 'CASH',
+          sale_date: selectedSaleDate,
+          items,
+        };
+        await checkout(payload);
+        toast.success('Order created successfully!');
+      }
 
-      console.log('🛒 Checkout with mixed items:', payload);
-      const result = await checkout(payload);
-      console.log('✅ Checkout Success:', result);
-      
-      toast.success('Order created successfully!');
-      
-      const totalAmount = calculateTotal();
-      const snapshot = getDailySalesSnapshot();
-      const newTotal = snapshot.total + totalAmount;
-      persistDailySales(newTotal);
-
+      setActiveDraftId(null);
       setCart([]);
+      closeManualPriceInput();
+      await refreshSalesTotal();
+      await refreshDrafts();
       if (scanInputRef.current) scanInputRef.current.focus();
     } catch (err) {
-      const msg = err?.response?.data?.detail || err?.message || 'Checkout Failed';
+      const msg = err?.response?.data?.detail || err?.message || 'Could not record sale.';
       toast.error(msg);
-      console.error('Checkout error:', err);
+      console.error('Sales entry error:', err);
     } finally {
       setLoading(false);
     }
@@ -225,8 +440,22 @@ const StaffDashboard = () => {
           </div>
         
           <div className="pos-header-actions">
+            <button
+              type="button"
+              className="pos-drafts-trigger"
+              onClick={() => setShowDraftsModal(true)}
+              aria-label={`Open saved drafts, ${drafts.length} saved`}
+              title="Saved drafts"
+            >
+              <FiFileText size={20} />
+              <span className="pos-drafts-count">{drafts.length}</span>
+            </button>
             <div className="pos-header-sales">
-              <span>Tzs {formatCurrency(dailySales)}</span>
+              <span>
+                {dailySalesError
+                  ? dailySalesError
+                  : `Sales ${selectedSaleDate}: Tzs ${formatCurrency(dailySales)}`}
+              </span>
             </div>
             <button className="pos-header-btn">
             </button>
@@ -312,8 +541,46 @@ const StaffDashboard = () => {
                         <p className="pos-card-price-label">Price</p>
                         <p className="pos-card-price">Tzs {formatCurrency(getPrice(item))}</p>
                       </div>
-                      <span className="pos-card-unit">Per Unit</span>
+                      <button
+                        type="button"
+                        className="pos-card-custom-price"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openManualPriceInput(item);
+                        }}
+                      >
+                        Manual price
+                      </button>
                     </div>
+                    {manualPriceEdit?.targetKey === `catalog_${itemType === 'products' ? 'PRODUCT' : 'SERVICE'}_${item.id}` && (
+                      <form
+                        className="pos-inline-price-form"
+                        onClick={(event) => event.stopPropagation()}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          applyManualPrice();
+                        }}
+                      >
+                        <label htmlFor={`catalog-price-${item.id}`}>Manual unit price (TZS)</label>
+                        <input
+                          id={`catalog-price-${item.id}`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          autoFocus
+                          value={manualPriceValue}
+                          onChange={(event) => setManualPriceValue(event.target.value)}
+                        />
+                        <div className="pos-inline-price-actions">
+                          <button type="submit" disabled={!manualPriceValue || Number(manualPriceValue) <= 0}>
+                            Add to cart
+                          </button>
+                          <button type="button" onClick={closeManualPriceInput}>
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 ))
               )}
@@ -339,59 +606,104 @@ const StaffDashboard = () => {
                     </div>
                   ) : (
                     cart.map(item => (
-                      <div key={item.id} className="pos-cart-item">
+                      <div key={item.cartKey || item.id} className="pos-cart-item">
                         <div className="pos-cart-item-info">
                           <h5 className="pos-cart-item-name">{item.name}</h5>
                           <div className="pos-cart-item-details">
                             <span>Qty:</span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <button 
-                                onClick={() => updateQuantity(item.id, item.qty - 1)}
-                                style={{ 
-                                  width: '24px', height: '24px', 
-                                  border: '1px solid var(--border-regular)', 
-                                  borderRadius: '4px',
-                                  background: 'transparent',
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center'
-                                }}
-                              >
-                                <FiMinus size={12} />
-                              </button>
-                              <input 
-                                type='number' 
-                                min='1' 
-                                value={item.qty} 
-                                onChange={(e) => updateQuantity(item.id, parseInt(e.target.value) || 1)} 
-                                className="pos-cart-item-qty-input" 
-                              />
-                              <button 
-                                onClick={() => updateQuantity(item.id, item.qty + 1)}
-                                style={{ 
-                                  width: '24px', height: '24px', 
-                                  border: '1px solid var(--border-regular)', 
-                                  borderRadius: '4px',
-                                  background: 'transparent',
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center'
-                                }}
-                              >
-                                <FiPlus size={12} />
-                              </button>
+                              {item.id === MANUAL_TOTAL_ITEM_ID ? (
+                                <span>1</span>
+                              ) : (
+                                <>
+                                  <button 
+                                    onClick={() => updateQuantity(item.cartKey, item.qty - 1)}
+                                    style={{ 
+                                      width: '24px', height: '24px', 
+                                      border: '1px solid var(--border-regular)', 
+                                      borderRadius: '4px',
+                                      background: 'transparent',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center'
+                                    }}
+                                  >
+                                    <FiMinus size={12} />
+                                  </button>
+                                  <input 
+                                    type='number' 
+                                    min='1' 
+                                    value={item.qty} 
+                                    onChange={(e) => updateQuantity(item.cartKey, parseInt(e.target.value) || 1)} 
+                                    className="pos-cart-item-qty-input" 
+                                  />
+                                  <button 
+                                    onClick={() => updateQuantity(item.cartKey, item.qty + 1)}
+                                    style={{ 
+                                      width: '24px', height: '24px', 
+                                      border: '1px solid var(--border-regular)', 
+                                      borderRadius: '4px',
+                                      background: 'transparent',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center'
+                                    }}
+                                  >
+                                    <FiPlus size={12} />
+                                  </button>
+                                </>
+                              )}
                             </div>
                             <span>•</span>
-                            <span>Tzs {formatCurrency(item.price)} ea</span>
+                            <span>Tzs {formatCurrency(item.price)} each</span>
+                            {item.customPrice && <span className="pos-custom-price-label">Custom</span>}
                           </div>
+                          {manualPriceEdit?.targetKey === `cart_${item.cartKey}` && (
+                            <form
+                              className="pos-inline-price-form"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                applyManualPrice();
+                              }}
+                            >
+                              <label htmlFor={`cart-price-${item.cartKey}`}>Manual unit price (TZS)</label>
+                              <input
+                                id={`cart-price-${item.cartKey}`}
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                autoFocus
+                                value={manualPriceValue}
+                                onChange={(event) => setManualPriceValue(event.target.value)}
+                              />
+                              <div className="pos-inline-price-actions">
+                                <button type="submit" disabled={!manualPriceValue || Number(manualPriceValue) <= 0}>
+                                  Apply price
+                                </button>
+                                <button type="button" onClick={closeManualPriceInput}>
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          )}
                         </div>
                         <div className="pos-cart-item-actions">
                           <p className="pos-cart-item-total">Tzs {formatCurrency(item.price * item.qty)}</p>
-                          <button onClick={() => removeFromCart(item.id)} className="pos-cart-item-remove">
-                            <FiTrash2 size={14} />
-                          </button>
+                          <div className="pos-cart-item-buttons">
+                            <button
+                              type="button"
+                              className="pos-cart-item-edit-price"
+                              onClick={() => openManualPriceInput(item, item.cartKey)}
+                            >
+                              <FiEdit2 size={13} />
+                              Manual price
+                            </button>
+                            <button onClick={() => removeFromCart(item.cartKey)} className="pos-cart-item-remove">
+                              <FiTrash2 size={14} />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))
@@ -402,25 +714,43 @@ const StaffDashboard = () => {
 
             {/* Summary & Checkout */}
             <div className="pos-summary">
+              <label className="pos-sale-date">
+                Sale date
+                <input
+                  type="date"
+                  value={selectedSaleDate}
+                  max={getTodayDate()}
+                  onChange={(e) => setSelectedSaleDate(e.target.value)}
+                />
+              </label>
+
               <div className="pos-summary-row">
                 <span>Subtotal</span>
-                <span className="pos-summary-row-value">Tzs {formatCurrency(calculateTotal())}</span>
+                <span className="pos-summary-row-value">
+                  Tzs {formatCurrency(calculateTotal())}
+                </span>
               </div>
               <div className="pos-summary-total">
                 <span className="pos-summary-total-label">Total Amount</span>
-                <span className="pos-summary-total-amount">Tzs {formatCurrency(calculateTotal())}</span>
+                <span className="pos-summary-total-amount">
+                  Tzs {formatCurrency(calculateTotal())}
+                </span>
               </div>
               <div className="pos-checkout-actions">
                 <button 
-                  disabled={loading} 
+                  onClick={handleSaveDraft}
+                  disabled={loading || cart.length === 0} 
                   className="pos-btn pos-btn-draft"
                 >
                   <FiSave size={16} />
-                  Save as Draft
+                  {activeDraftId === null ? 'Save as Draft' : 'Update Draft'}
                 </button>
                 <button 
                   onClick={handleCheckout} 
-                  disabled={loading || cart.length === 0} 
+                  disabled={
+                    loading ||
+                    cart.length === 0
+                  } 
                   className="pos-btn pos-btn-checkout"
                 >
                   {loading ? (
@@ -431,7 +761,9 @@ const StaffDashboard = () => {
                   ) : (
                     <>
                       <FiCheckCircle size={16} />
-                      Create Order
+                      {activeDraftId !== null
+                        ? 'Complete Sale'
+                        : 'Checkout'}
                     </>
                   )}
                 </button>
@@ -440,6 +772,15 @@ const StaffDashboard = () => {
           </aside>
         </div>
       </main>
+      <StaffSalesDraftsModal
+        open={showDraftsModal}
+        drafts={drafts}
+        formatCurrency={formatCurrency}
+        canStartNewSale={activeDraftId !== null}
+        onClose={() => setShowDraftsModal(false)}
+        onOpenDraft={handleOpenDraft}
+        onStartNewSale={handleStartNewSale}
+      />
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { FiTag, FiSearch } from 'react-icons/fi';
 import { IoReceipt } from 'react-icons/io5';  
 import Sidebar from '../components/Sidebar';
@@ -14,9 +14,14 @@ const AdminExpenses = () => {
   const [activeTab, setActiveTab] = useState('expenses'); // 'expenses' or 'categories'
   const [expenses, setExpenses] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [dateFilter, setDateFilter] = useState('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [activeDateFilters, setActiveDateFilters] = useState({});
+  const [dateRangeError, setDateRangeError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [currentExpense, setCurrentExpense] = useState(null);
   const [formData, setFormData] = useState({
@@ -29,27 +34,76 @@ const AdminExpenses = () => {
   });
   const toast = useToast();
 
-  // Load expenses and categories
-  useEffect(() => {
-    loadExpenses();
-    loadCategories();
-  }, []);
+  const formatDateInput = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
 
-  const loadExpenses = async () => {
+  const getPresetDateFilters = (days) => {
+    const end = new Date();
+    end.setHours(0, 0, 0, 0);
+    const start = new Date(end);
+    start.setDate(start.getDate() - (days - 1));
+    return {
+      start_date: formatDateInput(start),
+      end_date: formatDateInput(end),
+    };
+  };
+
+  const loadExpenses = useCallback(async (filters = {}) => {
     setLoading(true);
     try {
-      const data = await getExpenses();
+      const data = await getExpenses(filters);
       setExpenses(Array.isArray(data) ? data : []);
-      console.log('Loaded expenses:', data);
     } catch (err) {
       console.error('Error loading expenses:', err);
       toast.error('Failed to load expenses');
     } finally {
       setLoading(false);
     }
+  }, [toast]);
+
+  const handleDateFilterChange = (event) => {
+    const nextFilter = event.target.value;
+    setDateFilter(nextFilter);
+    setDateRangeError('');
+
+    if (nextFilter === 'custom') {
+      setStartDate('');
+      setEndDate('');
+      return;
+    }
+
+    const filters = nextFilter === 'last_7_days'
+      ? getPresetDateFilters(7)
+      : nextFilter === 'last_30_days'
+        ? getPresetDateFilters(30)
+        : {};
+    setStartDate('');
+    setEndDate('');
+    setActiveDateFilters(filters);
+    loadExpenses(filters);
   };
 
-  const loadCategories = async () => {
+  const handleApplyDateRange = () => {
+    if (!startDate || !endDate) {
+      setDateRangeError('Choose both a start and end date.');
+      return;
+    }
+    if (startDate > endDate) {
+      setDateRangeError('Start date must be on or before end date.');
+      return;
+    }
+
+    const filters = { start_date: startDate, end_date: endDate };
+    setDateRangeError('');
+    setActiveDateFilters(filters);
+    loadExpenses(filters);
+  };
+
+  const loadCategories = useCallback(async () => {
     try {
       const data = await getExpenseCategories();
       setCategories(Array.isArray(data) ? data : []);
@@ -57,7 +111,34 @@ const AdminExpenses = () => {
     } catch (err) {
       console.error('Error loading categories:', err);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+    getExpenses({})
+      .then((data) => {
+        if (isActive) setExpenses(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (isActive) {
+          console.error('Error loading expenses:', err);
+          toast.error('Failed to load expenses');
+        }
+      })
+      .finally(() => {
+        if (isActive) setLoading(false);
+      });
+    getExpenseCategories()
+      .then((data) => {
+        if (isActive) setCategories(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (isActive) console.error('Error loading categories:', err);
+      });
+    return () => {
+      isActive = false;
+    };
+  }, [toast]);
 
   const handleAddExpense = () => {
     setCurrentExpense(null);
@@ -116,7 +197,7 @@ const AdminExpenses = () => {
       }
 
       setShowModal(false);
-      await loadExpenses();
+      await loadExpenses(activeDateFilters);
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to save expense';
       toast.error(msg);
@@ -133,7 +214,7 @@ const AdminExpenses = () => {
     try {
       await deleteExpense(expenseId);
       toast.success('Expense deleted successfully');
-      await loadExpenses();
+      await loadExpenses(activeDateFilters);
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to delete expense';
       toast.error(msg);
@@ -244,6 +325,18 @@ const AdminExpenses = () => {
                   />
                 </div>
                 <select
+                  aria-label="Filter expenses by date"
+                  value={dateFilter}
+                  onChange={handleDateFilterChange}
+                  className="filter-select"
+                  style={{ padding: '10px 12px', borderRadius: '6px', border: '1px solid var(--border)', fontSize: '14px' }}
+                >
+                  <option value="all">All dates</option>
+                  <option value="last_7_days">Last 7 days</option>
+                  <option value="last_30_days">Last 30 days</option>
+                  <option value="custom">Custom range</option>
+                </select>
+                <select
                   value={filterCategory}
                   onChange={(e) => setFilterCategory(e.target.value)}
                   className="filter-select"
@@ -254,6 +347,32 @@ const AdminExpenses = () => {
                     <option key={cat.id} value={cat.id}>{cat.name}</option>
                   ))}
                 </select>
+                {dateFilter === 'custom' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      aria-label="Expense start date"
+                      type="date"
+                      value={startDate}
+                      onChange={(event) => setStartDate(event.target.value)}
+                      style={{ padding: '9px 10px', borderRadius: '6px', border: '1px solid var(--border)', fontSize: '14px' }}
+                    />
+                    <input
+                      aria-label="Expense end date"
+                      type="date"
+                      value={endDate}
+                      onChange={(event) => setEndDate(event.target.value)}
+                      style={{ padding: '9px 10px', borderRadius: '6px', border: '1px solid var(--border)', fontSize: '14px' }}
+                    />
+                    <Button variant="primary" onClick={handleApplyDateRange}>
+                      Apply
+                    </Button>
+                    {dateRangeError && (
+                      <span role="alert" style={{ color: 'var(--danger, #dc2626)', fontSize: '12px' }}>
+                        {dateRangeError}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <Button 
                   variant="primary" 
                   onClick={handleAddExpense} 
