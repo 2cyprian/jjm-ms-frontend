@@ -41,6 +41,17 @@
   fontSize: 0.9rem;
 }
 
+.date-filter-edit {
+  margin-left: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: white;
+  color: #4f46e5;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
 .dashboard-scroll-content {
   flex: 1;
   overflow-y: auto;

@@ -30,6 +30,63 @@ export const getServices = async (filters = {}) => {
   }
 };
 
+export const getServiceCategories = async () => {
+  const storedUser = localStorage.getItem('user');
+  const userBranchId = storedUser ? JSON.parse(storedUser)?.branch_id : null;
+  const branchId = userBranchId ?? localStorage.getItem('branch_id');
+  const parsedBranchId = Number(branchId);
+  if (!Number.isSafeInteger(parsedBranchId) || parsedBranchId <= 0) {
+    throw new Error('No branch selected. Cannot fetch service categories.');
+  }
+  localStorage.setItem('branch_id', String(parsedBranchId));
+
+  const response = await api.get('/services/categories/', {
+    params: { branch_id: parsedBranchId },
+  });
+  return Array.isArray(response.data) ? response.data : [];
+};
+
+export const createServiceCategory = async (name, isDefault = false) => {
+  const branchId = localStorage.getItem('branch_id');
+  if (!branchId) {
+    throw new Error('No branch selected. Cannot create a service category.');
+  }
+
+  const response = await api.post('/services/categories/', {
+    branch_id: parseInt(branchId, 10),
+    name,
+    is_default: isDefault,
+  });
+  return response.data;
+};
+
+export const updateServiceCategory = async (categoryId, categoryData) => {
+  const branchId = localStorage.getItem('branch_id');
+  if (!branchId) {
+    throw new Error('No branch selected. Cannot update a service category.');
+  }
+
+  const response = await api.patch(
+    `/services/categories/${encodeURIComponent(categoryId)}`,
+    categoryData,
+    { params: { branch_id: parseInt(branchId, 10) } },
+  );
+  return response.data;
+};
+
+export const deleteServiceCategory = async (categoryId) => {
+  const branchId = localStorage.getItem('branch_id');
+  if (!branchId) {
+    throw new Error('No branch selected. Cannot delete a service category.');
+  }
+
+  const response = await api.delete(
+    `/services/categories/${encodeURIComponent(categoryId)}`,
+    { params: { branch_id: parseInt(branchId, 10) } },
+  );
+  return response.data;
+};
+
 // Get single service details
 export const getServiceDetail = async (serviceId) => {
   const response = await api.get(`/services/${serviceId}`);
@@ -350,6 +407,28 @@ export const checkout = async (payload) => {
   }
 };
 
+export const getDailySalesTotal = async (saleDate) => {
+  const response = await api.get('/sales/daily-total/', { params: { sale_date: saleDate } });
+  return response.data;
+};
+
+export const getStaffSaleDrafts = async () => {
+  const response = await api.get('/sales/drafts/');
+  return response.data;
+};
+
+export const saveStaffSaleDraft = async (draft, draftId = null) => {
+  const response = draftId
+    ? await api.put(`/sales/drafts/${draftId}/`, draft)
+    : await api.post('/sales/drafts/', draft);
+  return response.data;
+};
+
+export const finalizeStaffSaleDraft = async (draftId) => {
+  const response = await api.post(`/sales/drafts/${draftId}/finalize/`);
+  return response.data;
+};
+
 // Admin Settings API
 export const getSettings = async () => {
   const response = await api.get('/admin/settings/');
@@ -473,22 +552,7 @@ export const getDashboardStats = async (dateParams = {}) => {
   }
   
   try {
-    console.log('📊 GET /api/v1/dashboard/stats - Fetching KPI summary', { dateParams });
     const response = await api.get(`/dashboard/stats?${params}`);
-    console.log('✅ /dashboard/stats Full Response:', response.data);
-    console.log('📊 KPI Summary:', {
-      totalRevenue: response.data.totalRevenue,
-      revenueChange: response.data.revenueChange,
-      totalOrders: response.data.totalOrders,
-      ordersChange: response.data.ordersChange,
-      totalExpenses: response.data.totalExpenses,
-      expensesChange: response.data.expensesChange,
-      rentalIncome: response.data.rentalIncome,
-      netMargin: response.data.netMargin,
-      period: `${response.data.start_date} to ${response.data.end_date}`,
-      timezone: response.data.timezone,
-      system_status: response.data.system_status
-    });
     return response.data;
   } catch (err) {
     console.error('/dashboard/stats Error:', err);
@@ -510,9 +574,7 @@ export const getRevenueData = async (dateParams = {}) => {
   }
   
   try {
-    console.log('📈 GET /api/v1/dashboard/revenue - Fetching revenue time-series', { dateParams });
     const response = await api.get(`/dashboard/revenue?${params}`);
-    console.log('✅ /dashboard/revenue Response:', response.data);
     return response.data;
   } catch (err) {
     console.error('❌ /dashboard/revenue Error:', err);
@@ -535,17 +597,7 @@ export const getTopSellingProducts = async (dateParams = {}, limit = 5) => {
   params.append('limit', limit);
   
   try {
-    console.log('🏆 GET /api/v1/dashboard/top-products - Fetching top selling items', { limit, dateParams });
     const response = await api.get(`/dashboard/top-products?${params}`);
-    console.log(' /dashboard/top-products Full Response:', response.data);
-    console.log('Products array:', response.data?.products);
-    if (response.data?.products && Array.isArray(response.data.products)) {
-      console.log(`🏆 Found ${response.data.products.length} products:`, response.data.products.map(p => ({
-        productName: p.productName,
-        quantitySold: p.quantitySold,
-        revenue: p.revenue
-      })));
-    }
     return response.data;
   } catch (err) {
     console.error(' /dashboard/top-products Error:', err);
@@ -555,9 +607,7 @@ export const getTopSellingProducts = async (dateParams = {}, limit = 5) => {
 
 export const getRecentOrders = async (limit = 10) => {
   try {
-    console.log('📦 GET /api/v1/dashboard/recent-orders - Fetching real-time recent orders', { limit });
     const response = await api.get(`/dashboard/recent-orders?limit=${limit}`);
-    console.log('✅ /dashboard/recent-orders Response:', response.data);
     return response.data;
   } catch (err) {
     console.error('❌ /dashboard/recent-orders Error:', err);
@@ -566,11 +616,14 @@ export const getRecentOrders = async (limit = 10) => {
 };
 
 // Rental Revenue API
-export const getRentalIncome = async () => {
+export const getRentalIncome = async (dateParams = {}) => {
+  const params = new URLSearchParams();
+  if (dateParams.date_range) params.append('date_range', dateParams.date_range);
+  if (dateParams.start_date) params.append('start_date', dateParams.start_date);
+  if (dateParams.end_date) params.append('end_date', dateParams.end_date);
+
   try {
-    console.log('🏠 GET /api/v1/dashboard/rental-income - Fetching rental analytics');
-    const response = await api.get('/dashboard/rental-income');
-    console.log('✅ /dashboard/rental-income Response:', response.data);
+    const response = await api.get(`/dashboard/rental-income?${params}`);
     return response.data;
   } catch (err) {
     console.error('❌ /dashboard/rental-income Error:', err);
