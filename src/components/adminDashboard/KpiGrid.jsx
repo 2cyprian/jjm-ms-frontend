@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { MdPayments } from 'react-icons/md';
 import { FiTrendingUp, FiTrendingDown, FiShoppingCart, FiFileText, FiBarChart, FiDollarSign } from 'react-icons/fi';
 import { formatCurrency } from '../../utils/adminHelpers';
@@ -15,31 +15,22 @@ const KpiGrid = ({
   onCustomRangeApply,
   loading = false 
 }) => {
-  const [kpiData, setKpiData] = useState({
-    totalRevenue: 0,
-    revenueChange: 0,
-    totalOrders: 0,
-    ordersChange: 0,
-    totalExpenses: 0,
-    expensesChange: 0,
-    rentalIncome: 0,
-    start_date: null,
-    end_date: null,
-    period: null
-  });
-
-  useEffect(() => {
-    if (stats) {
-      console.log('📊 KPI Stats updated from parent with dateRange:', dateRange);
-      console.log('📊 Stats data:', stats);
-      setKpiData({
-        ...stats,
-        start_date: stats.start_date || stats.period_start || null,
-        end_date: stats.end_date || stats.period_end || null,
-        period: stats.period || null
-      });
-    }
-  }, [stats, dateRange]);
+  const kpiData = useMemo(() => {
+    const data = stats || {};
+    return {
+      totalRevenue: 0,
+      revenueChange: 0,
+      totalOrders: 0,
+      ordersChange: 0,
+      totalExpenses: 0,
+      expensesChange: 0,
+      rentalIncome: 0,
+      ...data,
+      start_date: data.start_date || data.period_start || null,
+      end_date: data.end_date || data.period_end || null,
+      period: data.period || null,
+    };
+  }, [stats]);
 
   const getRangeLabel = () => {
     if (dateRange === 'custom') return 'Custom Range';
@@ -58,6 +49,7 @@ const KpiGrid = ({
           const startDate = new Date(start);
           const endDate = new Date(end);
           if (!isNaN(startDate) && !isNaN(endDate)) {
+            if (start === end) return startDate.toLocaleDateString();
             return `${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()}`;
           }
         } catch (e) {
@@ -72,6 +64,7 @@ const KpiGrid = ({
         const startDate = new Date(kpiData.start_date);
         const endDate = new Date(kpiData.end_date);
         if (!isNaN(startDate) && !isNaN(endDate)) {
+          if (kpiData.start_date === kpiData.end_date) return startDate.toLocaleDateString();
           return `${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()}`;
         }
       } catch (e) {
@@ -126,7 +119,6 @@ const KpiGrid = ({
     }
   };
 
-  // Handle custom range apply
   const handleCustomRangeApply = (start, end) => {
     if (onCustomRangeApply) {
       onCustomRangeApply(start, end);

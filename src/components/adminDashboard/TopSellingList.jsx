@@ -7,6 +7,7 @@ const TopSellingList = ({ topSelling, dateFilter, startDate, endDate }) => {
     if (filter === 'custom' && startDate && endDate) {
       const start = formatDayLabel(startDate);
       const end = formatDayLabel(endDate);
+      if (startDate === endDate) return start;
       return `${start} - ${end}`;
     }
     
@@ -30,9 +31,7 @@ const TopSellingList = ({ topSelling, dateFilter, startDate, endDate }) => {
             No top selling products for this period
           </div>
         ) : (
-          topSelling.map((item, index) => {
-            console.log(`🏆 Rendering product ${index}:`, item);
-            return (
+          topSelling.map((item, index) => (
               <div key={index} className="progress-item">
                 <div className="progress-header">
                   <div style={{ flex: 1 }}>
@@ -52,8 +51,7 @@ const TopSellingList = ({ topSelling, dateFilter, startDate, endDate }) => {
                   ></div>
                 </div>
               </div>
-            );
-          })
+          ))
         )}
       </div>
       <button className="view-all-btn">View All Inventory</button>

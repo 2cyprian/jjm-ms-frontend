@@ -12,34 +12,23 @@ import {
   FiRefreshCw,
   FiPackage,
   FiGrid,
-  FiFileText,
   FiTool,
-  FiPrinter,
   FiBox,
-  FiTruck,
-  FiCpu,
-  FiPenTool,
-  FiBriefcase,
-  FiMoreHorizontal
 } from 'react-icons/fi';
-import { TfiPalette } from "react-icons/tfi";
 import '../../css/components/form.css';
 
-const ServiceForm = ({ currentService, formData, loading, onInputChange, onSubmit, onClose }) => {
-  // Category icons mapping
-  const getCategoryIcon = (category) => {
-    const icons = {
-      printing: <FiPrinter size={16} />,
-      branding: <TfiPalette size={16} />,
-      stationary: <FiFileText size={16} />,
-      logistics: <FiTruck size={16} />,
-      manufacturing: <FiCpu size={16} />,
-      design: <FiPenTool size={16} />,
-      consulting: <FiBriefcase size={16} />,
-      other: <FiMoreHorizontal size={16} />
-    };
-    return icons[category] || icons.other;
-  };
+const ServiceForm = ({
+  currentService,
+  formData,
+  categories,
+  loading,
+  onInputChange,
+  onSubmit,
+  onClose,
+}) => {
+  const formatCategoryName = (name) => name
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   // Pricing model icons mapping
   const getPricingIcon = (model) => {
@@ -112,30 +101,17 @@ const ServiceForm = ({ currentService, formData, loading, onInputChange, onSubmi
                   onChange={onInputChange}
                   className="form-select"
                 >
-                  <option value="printing">
-                    {getCategoryIcon('printing')} Printing
-                  </option>
-                  <option value="branding">
-                    {getCategoryIcon('branding')} Branding
-                  </option>
-                  <option value="stationary">
-                    {getCategoryIcon('stationary')} Stationary
-                  </option>
-                  <option value="logistics">
-                    {getCategoryIcon('logistics')} Logistics
-                  </option>
-                  <option value="manufacturing">
-                    {getCategoryIcon('manufacturing')} Manufacturing
-                  </option>
-                  <option value="design">
-                    {getCategoryIcon('design')} Design
-                  </option>
-                  <option value="consulting">
-                    {getCategoryIcon('consulting')} Consulting
-                  </option>
-                  <option value="other">
-                    {getCategoryIcon('other')} Other
-                  </option>
+                  {formData.category && !categories.some(category => category.name === formData.category) && (
+                    <option value={formData.category}>
+                      {formatCategoryName(formData.category)}
+                    </option>
+                  )}
+                  {categories.map(category => (
+                    <option key={category.id} value={category.name}>
+                      {formatCategoryName(category.name)}
+                      {category.is_default ? ' (Default)' : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

@@ -5,7 +5,7 @@ import { FaGauge, FaPrint, FaBoxesStacked, FaKey, FaMapLocationDot, FaUsersGear,
 const Sidebar = () => {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: <FaGauge /> },
-    { id: 'staff', label: 'POS (New Order)', path: '/staff', icon: <FaPrint /> },
+    { id: 'staff', label: 'POS (New Sale)', path: '/staff', icon: <FaPrint /> },
     { id: 'inventory', label: 'Inventory', path: '/inventory', icon: <FaBoxesStacked /> },
     { id: 'services', label: 'Services', path: '/services', icon: <FaPrint /> },
     { id: 'expenses', label: 'Expenses', path: '/expenses', icon: <FaGears /> },

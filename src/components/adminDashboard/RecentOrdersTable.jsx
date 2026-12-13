@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { FiLoader, FiAlertCircle, FiInbox } from 'react-icons/fi';
 import api from '../../utils/api';
 
-const RecentOrdersTable = ({ ordersLimit = 10 }) => {
+const RecentOrdersTable = ({ recentOrders, ordersLimit = 10, loading: parentLoading = false }) => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -52,52 +52,49 @@ const RecentOrdersTable = ({ ordersLimit = 10 }) => {
     return 'status-info';
   };
 
-  const fetchRecentOrders = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      console.log('📦 Fetching recent orders with limit:', ordersLimit);
-      const response = await api.get(`/dashboard/recent-orders?limit=${ordersLimit}`);
-      console.log(' Recent Orders API Response:', response.data);
-      
-      // Handle both response.data.orders and response.data.data structures
-      const ordersData = response.data?.orders || response.data?.data || [];
-      
-      if (ordersData && Array.isArray(ordersData) && ordersData.length > 0) {
-        console.log('Mapping', ordersData.length, 'orders to display format');
-        
-        // Map backend response to component format
-        const mappedOrders = ordersData.map(order => ({
-          id: order.order_id || order.id,
-          service: order.service_name || order.service,
-          client: order.client_name || order.customer || order.client,
-          amount: parseFloat(order.amount || order.total_amount || 0),
-          status: order.status,
-          statusColor: getStatusColor(order.status)
-        }));
-        
-        console.log(' Mapped orders:', mappedOrders);
-        setOrders(mappedOrders);
-      } else {
-        console.warn('No orders data in response, using sample data');
-        setOrders(sampleOrders);
-      }
-    } catch (err) {
-      console.error('Error fetching orders:', err);
-      setError('Failed to load recent orders');
-      setOrders(sampleOrders);
-    } finally {
-      setLoading(false);
-    }
-  }, [ordersLimit, sampleOrders]);
-
+  const isControlled = recentOrders !== undefined;
   useEffect(() => {
-    // eslint-disable-next-line
-    fetchRecentOrders();
-  }, [fetchRecentOrders]);
+    if (isControlled) return;
+    let active = true;
 
-  const displayData = orders?.length > 0 ? orders : sampleOrders;
+    api.get(`/dashboard/recent-orders?limit=${ordersLimit}`)
+      .then((response) => {
+        if (!active) return;
+        const ordersData = response.data?.orders || response.data?.data || [];
+        if (Array.isArray(ordersData) && ordersData.length > 0) {
+          setOrders(ordersData.map((order) => ({
+            id: order.order_id || order.id,
+            service: order.service_name || order.service,
+            client: order.client_name || order.customer || order.client,
+            amount: parseFloat(order.amount || order.total_amount || 0),
+            status: order.status,
+            statusColor: getStatusColor(order.status),
+          })));
+        } else {
+          setOrders(sampleOrders);
+        }
+      })
+      .catch((err) => {
+        console.error('Error fetching orders:', err);
+        if (active) {
+          setError('Failed to load recent orders');
+          setOrders(sampleOrders);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isControlled, ordersLimit, sampleOrders]);
+
+  const displayData = isControlled
+    ? recentOrders
+    : orders?.length > 0 ? orders : sampleOrders;
+  const displayLoading = isControlled ? parentLoading : loading;
+  const displayError = isControlled ? null : error;
   
   return (
     <div className="orders-table-card">
@@ -106,15 +103,15 @@ const RecentOrdersTable = ({ ordersLimit = 10 }) => {
         <a href="/orders" className="view-all-link">View All</a>
       </div>
       <div className="table-container">
-        {loading ? (
+        {displayLoading ? (
           <div style={{ padding: '40px', textAlign: 'center', color: '#999' }}>
             <FiLoader size={32} style={{ animation: 'spin 1s linear infinite', marginBottom: '12px', display: 'block' }} />
             <p>Loading orders...</p>
           </div>
-        ) : error ? (
+        ) : displayError ? (
           <div style={{ padding: '40px', textAlign: 'center', color: '#d32f2f' }}>
             <FiAlertCircle size={32} style={{ marginBottom: '12px', display: 'block' }} />
-            <p>{error}</p>
+            <p>{displayError}</p>
           </div>
         ) : displayData.length === 0 ? (
           <div style={{ padding: '40px', textAlign: 'center', color: '#999' }}>

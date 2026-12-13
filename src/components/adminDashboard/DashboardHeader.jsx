@@ -1,5 +1,4 @@
 import React from 'react';
-import DateRangeSelector from './DateRangeSelector';
 import { FiRefreshCw } from 'react-icons/fi';
 
 const DashboardHeader = ({  onRefresh }) => {

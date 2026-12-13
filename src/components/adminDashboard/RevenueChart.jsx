@@ -14,6 +14,7 @@ const RevenueChart = ({
     if (filter === 'custom' && startDate && endDate) {
       const start = formatDayLabel(startDate);
       const end = formatDayLabel(endDate);
+      if (startDate === endDate) return start;
       return `${start} - ${end}`;
     }
 
