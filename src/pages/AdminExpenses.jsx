@@ -8,6 +8,7 @@ import ExpenseForm from '../components/adminDashboard/ExpenseForm';
 import ExpenseCategories from '../components/adminDashboard/ExpenseCategories';
 import { getExpenses, getExpenseCategories, createExpense, updateExpense, deleteExpense } from '../utils/api';
 import { useToast } from '../utils/toast';
+import { useConfirmation } from '../utils/useConfirmation';
 import '../css/components/inventory.css';
 
 const AdminExpenses = () => {
@@ -33,6 +34,7 @@ const AdminExpenses = () => {
     payment_method: 'cash'
   });
   const toast = useToast();
+  const confirm = useConfirmation();
 
   const formatDateInput = (date) => {
     const year = date.getFullYear();
@@ -208,7 +210,13 @@ const AdminExpenses = () => {
   };
 
   const handleDeleteExpense = async (expenseId) => {
-    if (!window.confirm('Are you sure you want to delete this expense?')) return;
+    const confirmed = await confirm({
+      title: 'Delete expense?',
+      message: 'This expense record will be permanently deleted.',
+      confirmLabel: 'Delete expense',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     setLoading(true);
     try {
