@@ -186,7 +186,7 @@ const StaffDashboard = () => {
     return matchesCategory && matchesSearch;
   });
 
-  const addToCart = (item, customPrice, selectedType) => {
+  const addToCart = (item, customPrice, selectedType, quantity = 1) => {
     const type = selectedType || (itemType === 'products' ? 'PRODUCT' : 'SERVICE');
     const price = customPrice ?? getPrice(item);
     const cartKey = `${type}_${item.id}_${price}`;
@@ -195,14 +195,14 @@ const StaffDashboard = () => {
       if (existing) {
         return currentCart.map((cartItem) => (
           cartItem.cartKey === cartKey
-            ? { ...cartItem, qty: cartItem.qty + 1 }
+            ? { ...cartItem, qty: cartItem.qty + quantity }
             : cartItem
         ));
       }
       return [...currentCart, {
         ...item,
         price,
-        qty: 1,
+        qty: quantity,
         type,
         cartKey,
         customPrice: customPrice !== undefined && customPrice !== getPrice(item),
@@ -215,7 +215,13 @@ const StaffDashboard = () => {
   const openManualPriceInput = (item, cartKey = null) => {
     const type = cartKey ? item.type : (itemType === 'products' ? 'PRODUCT' : 'SERVICE');
     const targetKey = cartKey ? `cart_${cartKey}` : `catalog_${type}_${item.id}`;
-    setManualPriceEdit({ item, cartKey, type, targetKey });
+    setManualPriceEdit({
+      item,
+      cartKey,
+      type,
+      targetKey,
+      aggregateManualQuantity: false,
+    });
     setManualPriceValue(String(cartKey ? item.price : getPrice(item)));
   };
 
@@ -224,12 +230,43 @@ const StaffDashboard = () => {
     setManualPriceValue('');
   };
 
+  const handleManualPriceModeChange = (aggregateManualQuantity) => {
+    setManualPriceEdit((current) => ({ ...current, aggregateManualQuantity }));
+    if (!manualPriceEdit) return;
+
+    if (manualPriceEdit.cartKey) {
+      const item = cart.find((cartItem) => cartItem.cartKey === manualPriceEdit.cartKey);
+      if (item) {
+        setManualPriceValue(String(
+          aggregateManualQuantity ? item.price * item.qty : item.price
+        ));
+      }
+    } else {
+      setManualPriceValue(String(getPrice(manualPriceEdit.item)));
+    }
+  };
+
   const applyManualPrice = () => {
-    const unitPrice = Number(manualPriceValue);
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-      toast.warning('Enter a unit price greater than zero.');
+    const enteredPrice = Number(manualPriceValue);
+    if (!Number.isFinite(enteredPrice) || enteredPrice <= 0) {
+      toast.warning('Enter an amount greater than zero.');
       return;
     }
+
+    const currentItem = manualPriceEdit.cartKey
+      ? cart.find((item) => item.cartKey === manualPriceEdit.cartKey)
+      : manualPriceEdit.item;
+    const basePrice = Number(currentItem?.basePrice ?? getPrice(currentItem || {}));
+    if (manualPriceEdit.aggregateManualQuantity && (!Number.isFinite(basePrice) || basePrice <= 0)) {
+      toast.warning('A valid item unit price is required to calculate quantity.');
+      return;
+    }
+    const quantity = manualPriceEdit.aggregateManualQuantity
+      ? Math.max(1, Math.round(enteredPrice / basePrice))
+      : 1;
+    const unitPrice = manualPriceEdit.aggregateManualQuantity
+      ? enteredPrice / quantity
+      : enteredPrice;
 
     if (manualPriceEdit.cartKey) {
       setCart((currentCart) => {
@@ -239,6 +276,7 @@ const StaffDashboard = () => {
         const updatedItem = {
           ...editedItem,
           price: unitPrice,
+          qty: manualPriceEdit.aggregateManualQuantity ? quantity : editedItem.qty,
           cartKey: `${editedItem.type}_${editedItem.id}_${unitPrice}`,
           customPrice: unitPrice !== editedItem.basePrice,
         };
@@ -251,7 +289,7 @@ const StaffDashboard = () => {
             .filter((item) => item.cartKey !== manualPriceEdit.cartKey)
             .map((item) => (
               item.cartKey === updatedItem.cartKey
-                ? { ...item, qty: item.qty + editedItem.qty }
+                ? { ...item, qty: item.qty + updatedItem.qty }
                 : item
             ));
         }
@@ -260,9 +298,11 @@ const StaffDashboard = () => {
           item.cartKey === manualPriceEdit.cartKey ? updatedItem : item
         ));
       });
-      toast.success('Unit price updated.');
+      toast.success(manualPriceEdit.aggregateManualQuantity
+        ? `Manual total applied; quantity set to ${quantity}.`
+        : 'Unit price updated.');
     } else {
-      addToCart(manualPriceEdit.item, unitPrice, manualPriceEdit.type);
+      addToCart(manualPriceEdit.item, unitPrice, manualPriceEdit.type, quantity);
     }
 
     closeManualPriceInput();
@@ -561,7 +601,11 @@ const StaffDashboard = () => {
                           applyManualPrice();
                         }}
                       >
-                        <label htmlFor={`catalog-price-${item.id}`}>Manual unit price (TZS)</label>
+                        <label htmlFor={`catalog-price-${item.id}`}>
+                          {manualPriceEdit.aggregateManualQuantity
+                            ? 'Manual total (TZS)'
+                            : 'Manual unit price (TZS)'}
+                        </label>
                         <input
                           id={`catalog-price-${item.id}`}
                           type="number"
@@ -571,6 +615,20 @@ const StaffDashboard = () => {
                           value={manualPriceValue}
                           onChange={(event) => setManualPriceValue(event.target.value)}
                         />
+                        <label className="pos-manual-price-mode">
+                          <input
+                            type="checkbox"
+                            checked={manualPriceEdit.aggregateManualQuantity}
+                            onChange={(event) => handleManualPriceModeChange(event.target.checked)}
+                          />
+                          Use total to calculate quantity
+                        </label>
+                        {manualPriceEdit.aggregateManualQuantity && (
+                          <small className="pos-manual-price-help">
+                            Quantity is rounded from total ÷ Tzs {formatCurrency(getPrice(item))};
+                            the entered total stays unchanged.
+                          </small>
+                        )}
                         <div className="pos-inline-price-actions">
                           <button type="submit" disabled={!manualPriceValue || Number(manualPriceValue) <= 0}>
                             Add to cart
@@ -668,7 +726,11 @@ const StaffDashboard = () => {
                                 applyManualPrice();
                               }}
                             >
-                              <label htmlFor={`cart-price-${item.cartKey}`}>Manual unit price (TZS)</label>
+                              <label htmlFor={`cart-price-${item.cartKey}`}>
+                                {manualPriceEdit.aggregateManualQuantity
+                                  ? 'Manual total (TZS)'
+                                  : 'Manual unit price (TZS)'}
+                              </label>
                               <input
                                 id={`cart-price-${item.cartKey}`}
                                 type="number"
@@ -678,6 +740,20 @@ const StaffDashboard = () => {
                                 value={manualPriceValue}
                                 onChange={(event) => setManualPriceValue(event.target.value)}
                               />
+                              <label className="pos-manual-price-mode">
+                                <input
+                                  type="checkbox"
+                                  checked={manualPriceEdit.aggregateManualQuantity}
+                                  onChange={(event) => handleManualPriceModeChange(event.target.checked)}
+                                />
+                                Use total to calculate quantity
+                              </label>
+                              {manualPriceEdit.aggregateManualQuantity && (
+                                <small className="pos-manual-price-help">
+                                  Quantity is rounded from total ÷ Tzs {formatCurrency(item.basePrice ?? getPrice(item))};
+                                  the entered total stays unchanged.
+                                </small>
+                              )}
                               <div className="pos-inline-price-actions">
                                 <button type="submit" disabled={!manualPriceValue || Number(manualPriceValue) <= 0}>
                                   Apply price
