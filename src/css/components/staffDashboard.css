@@ -666,7 +666,8 @@
   border-top: 1px solid var(--border-regular);
 }
 
-.pos-sale-date {
+.pos-sale-date,
+.pos-payment-method {
   display: grid;
   gap: 8px;
   margin-bottom: 20px;
@@ -674,7 +675,8 @@
   font-size: 14px;
 }
 
-.pos-sale-date input {
+.pos-sale-date input,
+.pos-payment-method select {
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;

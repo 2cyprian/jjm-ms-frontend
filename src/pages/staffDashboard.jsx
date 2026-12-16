@@ -45,11 +45,19 @@ const getTodayDate = () => {
 };
 
 const MANUAL_TOTAL_ITEM_ID = 'manual-sale-total';
+const PAYMENT_METHODS = ['CASH', 'MOBILE', 'BANK'];
+
+const normalizePaymentMethod = (method) => {
+  const normalized = String(method || 'CASH').trim().toUpperCase();
+  if (normalized === 'MPESA' || normalized === 'M-PESA') return 'MOBILE';
+  return PAYMENT_METHODS.includes(normalized) ? normalized : 'CASH';
+};
 
 const StaffDashboard = () => {
   const [dailySales, setDailySales] = useState(0);
   const [dailySalesError, setDailySalesError] = useState('');
   const [selectedSaleDate, setSelectedSaleDate] = useState(getTodayDate);
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [manualPriceEdit, setManualPriceEdit] = useState(null);
   const [manualPriceValue, setManualPriceValue] = useState('');
   const [drafts, setDrafts] = useState([]);
@@ -144,7 +152,7 @@ const StaffDashboard = () => {
   const getDraftPayload = () => ({
     total_amount: calculateTotal(),
     sale_date: selectedSaleDate,
-    payment_method: 'CASH',
+    payment_method: paymentMethod,
     items: cart.map((item) => ({
       id: String(item.id),
       name: item.name,
@@ -382,6 +390,7 @@ const StaffDashboard = () => {
         }];
     setActiveDraftId(draft.id);
     setSelectedSaleDate(draft.sale_date);
+    setPaymentMethod(normalizePaymentMethod(draft.payment_method));
     closeManualPriceInput();
     setCart(items.map((item) => ({
       id: item.id,
@@ -400,6 +409,7 @@ const StaffDashboard = () => {
   const handleStartNewSale = () => {
     setActiveDraftId(null);
     setCart([]);
+    setPaymentMethod('CASH');
     closeManualPriceInput();
     setShowDraftsModal(false);
     toast.info('Started a new sale. Saved drafts remain available below.');
@@ -432,7 +442,7 @@ const StaffDashboard = () => {
         }));
 
         const payload = {
-          payment_method: 'CASH',
+          payment_method: paymentMethod,
           sale_date: selectedSaleDate,
           items,
         };
@@ -442,6 +452,7 @@ const StaffDashboard = () => {
 
       setActiveDraftId(null);
       setCart([]);
+      setPaymentMethod('CASH');
       closeManualPriceInput();
       await refreshSalesTotal();
       await refreshDrafts();
@@ -798,6 +809,19 @@ const StaffDashboard = () => {
                   max={getTodayDate()}
                   onChange={(e) => setSelectedSaleDate(e.target.value)}
                 />
+              </label>
+
+              <label className="pos-payment-method">
+                Payment method
+                <select
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentMethod(event.target.value)}
+                  disabled={loading}
+                >
+                  <option value="CASH">Cash</option>
+                  <option value="MOBILE">Mobile</option>
+                  <option value="BANK">Bank</option>
+                </select>
               </label>
 
               <div className="pos-summary-row">
