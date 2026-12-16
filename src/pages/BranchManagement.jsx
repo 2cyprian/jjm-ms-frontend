@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getBranches, createBranch, updateBranch, deleteBranch, getStaff, createStaff, updateStaff, deleteStaff } from '../utils/api';
 import { useToast } from '../utils/toast';
+import { useConfirmation } from '../utils/useConfirmation';
 import Sidebar from '../components/Sidebar';
 import Button from '../components/Button';
 import '../css/components/branch.css';
@@ -36,6 +37,7 @@ const BranchManagement = () => {
   const [currentBranch, setCurrentBranch] = useState(null);
   const [currentStaff, setCurrentStaff] = useState(null);
   const toast = useToast();
+  const confirm = useConfirmation();
 
   useEffect(() => {
     if (!isStaffUser) {
@@ -197,7 +199,13 @@ const BranchManagement = () => {
   };
 
   const handleDeleteStaff = async (id) => {
-    if (!confirm("Are you sure you want to delete this staff member?")) return;
+    const confirmed = await confirm({
+      title: 'Delete staff member?',
+      message: 'This staff member will be permanently deleted.',
+      confirmLabel: 'Delete staff member',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     
     setLoading(true);
     try {
@@ -370,7 +378,7 @@ const BranchManagement = () => {
                           <td>
                             <div className="action-menu">
                               <button onClick={() => handleEditStaff(staffMember)}>✏️</button>
-                              <button onClick={() => handleDeleteStaff(staffMember)}>🗑️</button>
+                              <button onClick={() => handleDeleteStaff(staffMember.id)}>🗑️</button>
                             </div>
                           </td>
                         </tr>
