@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Sidebar from '../components/Sidebar';
 import { useToast } from '../utils/toast';
+import { useConfirmation } from '../utils/useConfirmation';
 import { getLandListings, createLandListing, updateLandListing, deleteLandListing, publishLandListing, archiveLandListing } from '../utils/api';
 import LandHeader from '../components/landManagement/LandHeader';
 import LandFiltersBar from '../components/landManagement/LandFiltersBar';
@@ -24,6 +25,7 @@ const AdminLandManagement = () => {
   const [selectedListing, setSelectedListing] = useState(null);
   const [loading, setLoading] = useState(false);
   const toast = useToast();
+  const confirm = useConfirmation();
 
   // Load listings from API on mount
   useEffect(() => {
@@ -88,19 +90,25 @@ const AdminLandManagement = () => {
   };
 
   const handleDeleteListing = async (listingId) => {
-    if (window.confirm('Are you sure you want to delete this listing?')) {
-      try {
-        setLoading(true);
-        await deleteLandListing(listingId);
-        toast.success('Listing deleted successfully');
-        await loadListings();
-      } catch (err) {
-        console.error('Error deleting listing:', err);
-        const msg = err?.response?.data?.detail || 'Failed to delete listing';
-        toast.error(msg);
-      } finally {
-        setLoading(false);
-      }
+    const confirmed = await confirm({
+      title: 'Delete listing?',
+      message: 'This listing will be permanently deleted.',
+      confirmLabel: 'Delete listing',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      setLoading(true);
+      await deleteLandListing(listingId);
+      toast.success('Listing deleted successfully');
+      await loadListings();
+    } catch (err) {
+      console.error('Error deleting listing:', err);
+      const msg = err?.response?.data?.detail || 'Failed to delete listing';
+      toast.error(msg);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -180,43 +188,49 @@ const AdminLandManagement = () => {
   };
 
   const handleArchiveListing = async (listingId) => {
-    if (window.confirm('Are you sure you want to archive this listing?')) {
-      try {
-        setLoading(true);
-        console.log('[ARCHIVE] Archiving listing ID:', listingId);
+    const confirmed = await confirm({
+      title: 'Archive listing?',
+      message: 'The listing will no longer be shown as active.',
+      confirmLabel: 'Archive listing',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
+
+    try {
+      setLoading(true);
+      console.log('[ARCHIVE] Archiving listing ID:', listingId);
         
-        // Call API and get the updated listing data
-        const updatedListing = await archiveLandListing(listingId);
-        console.log('[ARCHIVE] API returned updated listing:', updatedListing);
+      // Call API and get the updated listing data
+      const updatedListing = await archiveLandListing(listingId);
+      console.log('[ARCHIVE] API returned updated listing:', updatedListing);
         
-        // Update listings with the API response (source of truth)
-        setListings(prevListings =>
-          prevListings.map(listing =>
-            listing.id === listingId
-              ? { ...listing, ...updatedListing }
-              : listing
-          )
-        );
+      // Update listings with the API response (source of truth)
+      setListings(prevListings =>
+        prevListings.map(listing =>
+          listing.id === listingId
+            ? { ...listing, ...updatedListing }
+            : listing
+        )
+      );
         
-        setFilteredListings(prevListings =>
-          prevListings.map(listing =>
-            listing.id === listingId
-              ? { ...listing, ...updatedListing }
-              : listing
-          )
-        );
+      setFilteredListings(prevListings =>
+        prevListings.map(listing =>
+          listing.id === listingId
+            ? { ...listing, ...updatedListing }
+            : listing
+        )
+      );
         
-        console.log('[ARCHIVE] State updated with API response');
-        toast.success('Listing archived successfully');
-      } catch (err) {
-        console.error('Error archiving listing:', err);
-        const msg = err?.response?.data?.detail || 'Failed to archive listing';
-        toast.error(msg);
-        // Reload to revert on error
-        await loadListings();
-      } finally {
-        setLoading(false);
-      }
+      console.log('[ARCHIVE] State updated with API response');
+      toast.success('Listing archived successfully');
+    } catch (err) {
+      console.error('Error archiving listing:', err);
+      const msg = err?.response?.data?.detail || 'Failed to archive listing';
+      toast.error(msg);
+      // Reload to revert on error
+      await loadListings();
+    } finally {
+      setLoading(false);
     }
   };
 
