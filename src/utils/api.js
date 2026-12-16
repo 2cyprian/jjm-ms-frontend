@@ -615,6 +615,18 @@ export const getRecentOrders = async (limit = 10) => {
   }
 };
 
+export const getSalesOrders = async ({
+  skip = 0,
+  limit = 10,
+  start_date,
+  end_date,
+} = {}) => {
+  const response = await api.get('/orders/', {
+    params: { skip, limit, start_date, end_date },
+  });
+  return response.data;
+};
+
 // Rental Revenue API
 export const getRentalIncome = async (dateParams = {}) => {
   const params = new URLSearchParams();
