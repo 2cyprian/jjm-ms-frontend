@@ -11,6 +11,7 @@ import {
   deleteService,
 } from '../utils/api';
 import { useToast } from '../utils/toast';
+import { useConfirmation } from '../utils/useConfirmation';
 import Sidebar from '../components/Sidebar';
 import Button from '../components/Button';
 import ServiceForm from '../components/adminDashboard/ServiceForm';
@@ -52,6 +53,7 @@ const AdminServices = () => {
     }
   });
   const toast = useToast();
+  const confirm = useConfirmation();
 
   useEffect(() => {
     let isActive = true;
@@ -214,11 +216,13 @@ const AdminServices = () => {
   };
 
   const handleDeleteCategory = async (category) => {
-    if (!window.confirm(
-      `Delete "${category.name}"? Categories assigned to services cannot be deleted.`
-    )) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Delete service category?',
+      message: `Delete "${category.name}"? Categories assigned to services cannot be deleted.`,
+      confirmLabel: 'Delete category',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     setCategorySaving(true);
     try {
@@ -262,9 +266,13 @@ const AdminServices = () => {
   };
 
   const handleDeleteService = async (serviceId) => {
-    if (!window.confirm('Are you sure you want to delete this service?')) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Delete service?',
+      message: 'This service will be permanently deleted.',
+      confirmLabel: 'Delete service',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await deleteService(serviceId);
       setServices(services.filter(s => s.id !== serviceId));
