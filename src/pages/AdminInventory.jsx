@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { getProducts, createProduct, updateProduct, deleteProduct } from '../utils/api';
 import { useToast } from '../utils/toast';
+import { useConfirmation } from '../utils/useConfirmation';
 import Sidebar from '../components/Sidebar';
 import Button from '../components/Button';
 import '../css/components/inventory.css';
@@ -20,6 +21,7 @@ const AdminInventory = () => {
   const [importSummary, setImportSummary] = useState(null);
   const [importing, setImporting] = useState(false);
   const toast = useToast();
+  const confirm = useConfirmation();
   const fileInputRef = useRef(null);
 
   // Pagination
@@ -84,7 +86,13 @@ const AdminInventory = () => {
   };
 
   const handleDeleteProduct = async (id) => {
-    if (!confirm("Are you sure you want to delete this product?")) return;
+    const confirmed = await confirm({
+      title: 'Delete product?',
+      message: 'This product will be permanently deleted.',
+      confirmLabel: 'Delete product',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     
     setLoading(true);
     try {
