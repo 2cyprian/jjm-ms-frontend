@@ -2,10 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Database, Activity, Trash2, RefreshCw, AlertCircle, CheckCircle } from 'lucide-react';
 import { getCacheHealth, getCacheStats, invalidateCache } from '../../utils/api';
 import { useToast } from '../../utils/toast';
+import { useConfirmation } from '../../utils/useConfirmation';
 import Button from '../Button';
 
 const CacheStatusCard = () => {
   const toast = useToast();
+  const confirm = useConfirmation();
   const [cacheHealth, setCacheHealth] = useState(null);
   const [cacheStats, setCacheStats] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -32,9 +34,13 @@ const CacheStatusCard = () => {
   };
 
   const handleInvalidateCache = async () => {
-    if (!window.confirm('Are you sure you want to clear all dashboard cache? This will force refresh all data.')) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Clear dashboard cache?',
+      message: 'This will clear cached dashboard data and refresh the page.',
+      confirmLabel: 'Clear cache',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
 
     setInvalidating(true);
     try {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { FiLoader, FiAlertCircle, FiInbox } from 'react-icons/fi';
+import { Link } from 'react-router-dom';
 import api from '../../utils/api';
 
 const RecentOrdersTable = ({ recentOrders, ordersLimit = 10, loading: parentLoading = false }) => {
@@ -100,7 +101,7 @@ const RecentOrdersTable = ({ recentOrders, ordersLimit = 10, loading: parentLoad
     <div className="orders-table-card">
       <div className="orders-table-header">
         <h3>Recent Orders</h3>
-        <a href="/orders" className="view-all-link">View All</a>
+        <Link to="/orders" className="view-all-link">View All</Link>
       </div>
       <div className="table-container">
         {displayLoading ? (

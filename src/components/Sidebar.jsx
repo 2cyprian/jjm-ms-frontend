@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { FaGauge, FaPrint, FaBoxesStacked, FaKey, FaMapLocationDot, FaUsersGear, FaGears, FaUserPlus, FaBars } from 'react-icons/fa6';
+import { FaGauge, FaPrint, FaBoxesStacked, FaKey, FaMapLocationDot, FaUsersGear, FaGears, FaUserPlus, FaBars, FaReceipt } from 'react-icons/fa6';
 
 const Sidebar = () => {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: <FaGauge /> },
     { id: 'staff', label: 'POS (New Sale)', path: '/staff', icon: <FaPrint /> },
+    { id: 'orders', label: 'Sales Orders', path: '/orders', icon: <FaReceipt /> },
     { id: 'inventory', label: 'Inventory', path: '/inventory', icon: <FaBoxesStacked /> },
     { id: 'services', label: 'Services', path: '/services', icon: <FaPrint /> },
     { id: 'expenses', label: 'Expenses', path: '/expenses', icon: <FaGears /> },

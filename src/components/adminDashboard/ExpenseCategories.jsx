@@ -4,6 +4,7 @@ import ExpenseCategoryForm from './ExpenseCategoryForm';
 import ExpenseCategoryList from './ExpenseCategoryList';
 import { getExpenseCategories, createExpenseCategory, updateExpenseCategory, deleteExpenseCategory } from '../../utils/api';
 import { useToast } from '../../utils/toast';
+import { useConfirmation } from '../../utils/useConfirmation';
 import '../../css/components/expenseCategories.css';
 
 const ExpenseCategories = ({ onCategoriesChange }) => {
@@ -17,6 +18,7 @@ const ExpenseCategories = ({ onCategoriesChange }) => {
   });
   const [searchTerm, setSearchTerm] = useState('');
   const toast = useToast();
+  const confirm = useConfirmation();
 
   const loadCategories = useCallback(async () => {
     setLoading(true);
@@ -79,7 +81,13 @@ const ExpenseCategories = ({ onCategoriesChange }) => {
   };
 
   const handleDeleteCategory = async (categoryId) => {
-    if (!window.confirm('Are you sure? Expenses with this category will need to be updated.')) return;
+    const confirmed = await confirm({
+      title: 'Delete expense category?',
+      message: 'Expenses using this category will need to be updated.',
+      confirmLabel: 'Delete category',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     setLoading(true);
     try {
