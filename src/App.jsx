@@ -1,6 +1,7 @@
 // src/App.jsx
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ToastProvider } from './utils/toast';
+import { ConfirmationProvider } from './utils/confirmation';
 import ProtectedRoute from './components/ProtectedRoute';
 import LandingPage from './pages/LandingPage';
 import Login from './pages/Login';
@@ -15,12 +16,14 @@ import AdminLandManagement from './pages/AdminLandManagement';
 import RentalManagement from './pages/RentalManagement';
 import AdminServices from './pages/AdminServices';
 import AdminExpenses from './pages/AdminExpenses';
+import Orders from './pages/Orders';
 
 function App() {
   return (
     <ToastProvider>
-      <BrowserRouter>
-        <Routes>
+      <ConfirmationProvider>
+        <BrowserRouter>
+          <Routes>
           {/* Public routes */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
@@ -80,6 +83,15 @@ function App() {
               </ProtectedRoute>
             } 
           />
+
+          <Route
+            path="/orders"
+            element={
+              <ProtectedRoute allowedRoles={['admin', 'owner', 'manager', 'staff']}>
+                <Orders />
+              </ProtectedRoute>
+            }
+          />
           
           {/* Manager/Admin routes */}
           <Route 
@@ -110,8 +122,9 @@ function App() {
               </ProtectedRoute>
             }
           />
-        </Routes>
-      </BrowserRouter>
+          </Routes>
+        </BrowserRouter>
+      </ConfirmationProvider>
     </ToastProvider>
   );
 }
